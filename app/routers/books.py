@@ -3,6 +3,7 @@
 """
 
 import os
+import uuid
 import shutil
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query, Form
@@ -26,21 +27,26 @@ async def upload_book(
     description: Optional[str] = Form(None),
     db: AsyncSession = Depends(get_db)
 ):
-    """上传家谱图书，支持格式：PDF、JPG、PNG"""
+    """上传家谱图书，支持格式：PDF、EPUB、JPG、PNG"""
     result = await db.execute(select(Family).where(Family.id == family_id))
     if not result.scalar_one_or_none():
         raise HTTPException(status_code=404, detail="家族不存在")
     
     file_type = file.filename.split(".")[-1].lower()
-    if file_type not in ["pdf", "jpg", "jpeg", "png"]:
-        raise HTTPException(status_code=400, detail="仅支持PDF和图片格式")
+    if file_type not in ["pdf", "epub", "jpg", "jpeg", "png"]:
+        raise HTTPException(status_code=400, detail="仅支持PDF、EPUB和图片格式")
     
+    # 生成唯一文件名
+    unique_name = f"{uuid.uuid4().hex}.{file_type}"
     book_dir = os.path.join(settings.BOOK_DIR, str(family_id))
     os.makedirs(book_dir, exist_ok=True)
     
-    file_path = os.path.join(book_dir, file.filename)
+    file_path = os.path.join(book_dir, unique_name)
     with open(file_path, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
+    
+    # 存储可访问的URL路径
+    file_url = f"/books/{family_id}/{unique_name}"
     
     book = Book(
         family_id=family_id,
@@ -48,7 +54,7 @@ async def upload_book(
         author=author,
         description=description,
         file_type=file_type,
-        file_url=file_path,
+        file_url=file_url,
         uploaded_by=1
     )
     db.add(book)
@@ -100,37 +106,6 @@ async def get_pages(
     return result.scalars().all()
 
 
-@router.get("/{book_id}/read/{page_number}", response_model=BookPageResponse, summary="阅读指定页面", description="获取图书指定页面的内容和OCR文本")
-async def read_page(
-    book_id: int,
-    page_number: int,
-    db: AsyncSession = Depends(get_db)
-):
-    """阅读指定页面"""
-    result = await db.execute(
-        select(BookPage).where(
-            BookPage.book_id == book_id,
-            BookPage.page_number == page_number
-        )
-    )
-    page = result.scalar_one_or_none()
-    
-    if not page:
-        raise HTTPException(status_code=404, detail="页面不存在")
-    
-    return page
-
-
-@router.post("/{book_id}/pages/{page_number}/ocr", summary="OCR识别页面", description="对指定页面进行OCR文字识别")
-async def ocr_page(
-    book_id: int,
-    page_number: int,
-    db: AsyncSession = Depends(get_db)
-):
-    """OCR识别页面内容（功能开发中）"""
-    raise HTTPException(status_code=501, detail="OCR功能开发中，敬请期待")
-
-
 @router.delete("/{book_id}", summary="删除图书", description="删除指定图书及其文件")
 async def delete_book(
     book_id: int,
@@ -143,8 +118,11 @@ async def delete_book(
     if not book:
         raise HTTPException(status_code=404, detail="图书不存在")
     
-    if os.path.exists(book.file_url):
-        os.remove(book.file_url)
+    # 删除文件
+    if book.file_url:
+        file_path = os.path.join(settings.BOOK_DIR, book.file_url.replace("/books/", ""))
+        if os.path.exists(file_path):
+            os.remove(file_path)
     
     await db.delete(book)
     await db.commit()
