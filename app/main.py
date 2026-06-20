@@ -12,7 +12,6 @@ from app.routers import families, members, canvas, books, history
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """应用生命周期管理"""
     print(f"[家谱] {settings.APP_NAME} 启动...")
     print(f"[家谱] 环境: {settings.APP_ENV}")
     print(f"[家谱] 版本: {settings.APP_VERSION}")
@@ -23,8 +22,22 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title=settings.APP_NAME,
-    description="家谱管理系统后端API - 多用户多家族家谱管理、画布树图、图书阅读器",
+    title="家谱管理系统 API",
+    description="""
+功能模块:
+
+家族管理 /families - 创建家族、家族列表、邀请成员
+
+成员管理 /members - 添加成员、编辑信息、关系管理
+
+画布树图 /canvas - 无限代树图、可视化浏览、导出JSON
+
+图书阅读 /books - 上传家谱图书、PDF/图片阅读、OCR识别
+
+历史版本 /history - 创建快照、版本管理、恢复历史
+
+技术栈: FastAPI + SQLAlchemy + MySQL + Redis
+""",
     version=settings.APP_VERSION,
     lifespan=lifespan,
     docs_url="/docs",
@@ -40,17 +53,16 @@ app.add_middleware(
 )
 
 
-@app.get("/health")
+@app.get("/health", summary="健康检查")
 async def health_check():
     return {"status": "healthy", "name": settings.APP_NAME, "version": settings.APP_VERSION}
 
 
-@app.get("/")
+@app.get("/", summary="根路径")
 async def root():
     return {"name": settings.APP_NAME, "version": settings.APP_VERSION, "docs": "/docs"}
 
 
-# 注册路由
 app.include_router(families.router, prefix="/families", tags=["家族管理"])
 app.include_router(members.router, prefix="/members", tags=["成员管理"])
 app.include_router(canvas.router, prefix="/canvas", tags=["画布树图"])

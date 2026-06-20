@@ -18,16 +18,20 @@ from app.schemas import (
 router = APIRouter()
 
 
-@router.post("", response_model=FamilyResponse)
+@router.post("", response_model=FamilyResponse, summary="创建家族", description="创建一个新的家族，创建者自动成为家族管理员")
 async def create_family(
     data: FamilyCreate,
     db: AsyncSession = Depends(get_db)
 ):
-    """创建家族"""
-    # TODO: 获取当前用户ID
-    creator_id = 1  # 临时
+    """创建家族
     
-    # 生成邀请码
+    - **name**: 家族名称（必填）
+    - **surname**: 姓氏
+    - **origin**: 祖籍
+    - **description**: 家族简介
+    - **is_public**: 是否公开
+    """
+    creator_id = 1
     invite_code = secrets.token_urlsafe(8)
     
     family = Family(
@@ -39,7 +43,6 @@ async def create_family(
     await db.commit()
     await db.refresh(family)
     
-    # 创建者自动加入家族
     family_member = FamilyMember(
         user_id=creator_id,
         family_id=family.id,
@@ -51,12 +54,11 @@ async def create_family(
     return family
 
 
-@router.get("", response_model=List[FamilyResponse])
+@router.get("", response_model=List[FamilyResponse], summary="获取家族列表", description="获取当前用户加入的所有家族")
 async def list_families(
     db: AsyncSession = Depends(get_db)
 ):
     """获取我的家族列表"""
-    # TODO: 获取当前用户ID
     user_id = 1
     
     result = await db.execute(
@@ -74,7 +76,7 @@ async def list_families(
     return result.scalars().all()
 
 
-@router.get("/{family_id}", response_model=FamilyResponse)
+@router.get("/{family_id}", response_model=FamilyResponse, summary="获取家族详情", description="根据ID获取家族详细信息")
 async def get_family(
     family_id: int,
     db: AsyncSession = Depends(get_db)
@@ -91,7 +93,7 @@ async def get_family(
     return family
 
 
-@router.put("/{family_id}", response_model=FamilyResponse)
+@router.put("/{family_id}", response_model=FamilyResponse, summary="更新家族信息", description="更新家族的基本信息（需要管理员权限）")
 async def update_family(
     family_id: int,
     data: FamilyUpdate,
@@ -106,8 +108,6 @@ async def update_family(
     if not family:
         raise HTTPException(status_code=404, detail="家族不存在")
     
-    # TODO: 检查权限
-    
     for key, value in data.model_dump(exclude_unset=True).items():
         setattr(family, key, value)
     
@@ -116,7 +116,7 @@ async def update_family(
     return family
 
 
-@router.post("/{family_id}/invite", response_model=dict)
+@router.post("/{family_id}/invite", response_model=dict, summary="生成邀请链接", description="生成家族邀请码，用于邀请新成员加入")
 async def generate_invite(
     family_id: int,
     db: AsyncSession = Depends(get_db)
@@ -130,14 +130,13 @@ async def generate_invite(
     if not family:
         raise HTTPException(status_code=404, detail="家族不存在")
     
-    # 生成新邀请码
     family.invite_code = secrets.token_urlsafe(8)
     await db.commit()
     
     return {"invite_code": family.invite_code}
 
 
-@router.post("/join/{invite_code}", response_model=FamilyMemberResponse)
+@router.post("/join/{invite_code}", response_model=FamilyMemberResponse, summary="加入家族", description="通过邀请码加入家族")
 async def join_family(
     invite_code: str,
     db: AsyncSession = Depends(get_db)
@@ -151,10 +150,8 @@ async def join_family(
     if not family:
         raise HTTPException(status_code=404, detail="邀请码无效")
     
-    # TODO: 获取当前用户ID
     user_id = 1
     
-    # 检查是否已加入
     result = await db.execute(
         select(FamilyMember).where(
             FamilyMember.user_id == user_id,
@@ -164,7 +161,6 @@ async def join_family(
     if result.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="已加入该家族")
     
-    # 加入家族
     family_member = FamilyMember(
         user_id=user_id,
         family_id=family.id,

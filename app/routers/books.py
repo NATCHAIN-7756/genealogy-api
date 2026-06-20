@@ -1,11 +1,11 @@
 """
-图书阅读器路由
+图书阅读器路由 - 家谱图书上传和管理
 """
 
 import os
 import shutil
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query, Form
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
@@ -17,27 +17,24 @@ from app.config import settings
 router = APIRouter()
 
 
-@router.post("", response_model=BookResponse)
+@router.post("", response_model=BookResponse, summary="上传家谱图书", description="上传家谱相关的PDF或图片文件")
 async def upload_book(
-    family_id: int,
-    title: str,
+    family_id: int = Form(...),
+    title: str = Form(...),
     file: UploadFile = File(...),
-    author: Optional[str] = None,
-    description: Optional[str] = None,
+    author: Optional[str] = Form(None),
+    description: Optional[str] = Form(None),
     db: AsyncSession = Depends(get_db)
 ):
-    """上传家谱图书"""
-    # 检查家族是否存在
+    """上传家谱图书，支持格式：PDF、JPG、PNG"""
     result = await db.execute(select(Family).where(Family.id == family_id))
     if not result.scalar_one_or_none():
         raise HTTPException(status_code=404, detail="家族不存在")
     
-    # 检查文件类型
     file_type = file.filename.split(".")[-1].lower()
     if file_type not in ["pdf", "jpg", "jpeg", "png"]:
         raise HTTPException(status_code=400, detail="仅支持PDF和图片格式")
     
-    # 保存文件
     book_dir = os.path.join(settings.BOOK_DIR, str(family_id))
     os.makedirs(book_dir, exist_ok=True)
     
@@ -45,7 +42,6 @@ async def upload_book(
     with open(file_path, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
     
-    # 创建图书记录
     book = Book(
         family_id=family_id,
         title=title,
@@ -53,7 +49,7 @@ async def upload_book(
         description=description,
         file_type=file_type,
         file_url=file_path,
-        uploaded_by=1  # TODO: 获取当前用户
+        uploaded_by=1
     )
     db.add(book)
     await db.commit()
@@ -62,9 +58,9 @@ async def upload_book(
     return book
 
 
-@router.get("", response_model=List[BookResponse])
+@router.get("", response_model=List[BookResponse], summary="获取图书列表", description="获取所有或指定家族的图书列表")
 async def list_books(
-    family_id: Optional[int] = None,
+    family_id: Optional[int] = Query(None),
     db: AsyncSession = Depends(get_db)
 ):
     """获取图书列表"""
@@ -77,7 +73,7 @@ async def list_books(
     return result.scalars().all()
 
 
-@router.get("/{book_id}", response_model=BookResponse)
+@router.get("/{book_id}", response_model=BookResponse, summary="获取图书详情", description="获取指定图书的详细信息")
 async def get_book(
     book_id: int,
     db: AsyncSession = Depends(get_db)
@@ -92,7 +88,7 @@ async def get_book(
     return book
 
 
-@router.get("/{book_id}/pages", response_model=List[BookPageResponse])
+@router.get("/{book_id}/pages", response_model=List[BookPageResponse], summary="获取图书页面", description="获取图书的所有页面列表")
 async def get_pages(
     book_id: int,
     db: AsyncSession = Depends(get_db)
@@ -104,7 +100,7 @@ async def get_pages(
     return result.scalars().all()
 
 
-@router.get("/{book_id}/read/{page_number}", response_model=BookPageResponse)
+@router.get("/{book_id}/read/{page_number}", response_model=BookPageResponse, summary="阅读指定页面", description="获取图书指定页面的内容和OCR文本")
 async def read_page(
     book_id: int,
     page_number: int,
@@ -125,18 +121,17 @@ async def read_page(
     return page
 
 
-@router.post("/{book_id}/pages/{page_number}/ocr")
+@router.post("/{book_id}/pages/{page_number}/ocr", summary="OCR识别页面", description="对指定页面进行OCR文字识别")
 async def ocr_page(
     book_id: int,
     page_number: int,
     db: AsyncSession = Depends(get_db)
 ):
-    """OCR识别页面内容"""
-    # TODO: 调用OCR服务
-    raise HTTPException(status_code=501, detail="OCR功能开发中")
+    """OCR识别页面内容（功能开发中）"""
+    raise HTTPException(status_code=501, detail="OCR功能开发中，敬请期待")
 
 
-@router.delete("/{book_id}")
+@router.delete("/{book_id}", summary="删除图书", description="删除指定图书及其文件")
 async def delete_book(
     book_id: int,
     db: AsyncSession = Depends(get_db)
@@ -148,7 +143,6 @@ async def delete_book(
     if not book:
         raise HTTPException(status_code=404, detail="图书不存在")
     
-    # 删除文件
     if os.path.exists(book.file_url):
         os.remove(book.file_url)
     

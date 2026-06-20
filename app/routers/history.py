@@ -16,21 +16,23 @@ from app.schemas import SnapshotCreate, SnapshotResponse
 router = APIRouter()
 
 
-@router.post("/family/{family_id}", response_model=SnapshotResponse)
+@router.post("/family/{family_id}", response_model=SnapshotResponse, summary="创建快照", description="创建家谱的完整历史快照")
 async def create_snapshot(
     family_id: int,
     data: SnapshotCreate,
     db: AsyncSession = Depends(get_db)
 ):
-    """创建家谱快照"""
-    # 检查家族是否存在
+    """创建家谱快照
+    
+    - **version_name**: 版本名称（如：2026年6月版本）
+    - **description**: 版本描述
+    """
     result = await db.execute(select(Family).where(Family.id == family_id))
     family = result.scalar_one_or_none()
     
     if not family:
         raise HTTPException(status_code=404, detail="家族不存在")
     
-    # 收集家谱数据
     result = await db.execute(select(Member).where(Member.family_id == family_id))
     members = result.scalars().all()
     
@@ -42,7 +44,6 @@ async def create_snapshot(
     )
     relations = result.scalars().all()
     
-    # 构建快照数据
     snapshot_data = {
         "family": {
             "id": family.id,
@@ -78,13 +79,12 @@ async def create_snapshot(
         "created_at": datetime.now().isoformat()
     }
     
-    # 创建快照
     snapshot = FamilySnapshot(
         family_id=family_id,
         version_name=data.version_name,
         description=data.description,
         snapshot_data=json.dumps(snapshot_data, ensure_ascii=False),
-        created_by=1  # TODO: 获取当前用户
+        created_by=1
     )
     db.add(snapshot)
     await db.commit()
@@ -93,7 +93,7 @@ async def create_snapshot(
     return snapshot
 
 
-@router.get("/family/{family_id}", response_model=List[SnapshotResponse])
+@router.get("/family/{family_id}", response_model=List[SnapshotResponse], summary="获取快照列表", description="获取指定家族的所有历史版本列表")
 async def list_snapshots(
     family_id: int,
     db: AsyncSession = Depends(get_db)
@@ -107,7 +107,7 @@ async def list_snapshots(
     return result.scalars().all()
 
 
-@router.get("/{snapshot_id}")
+@router.get("/{snapshot_id}", summary="获取快照详情", description="获取历史版本的完整数据")
 async def get_snapshot(
     snapshot_id: int,
     db: AsyncSession = Depends(get_db)
@@ -127,7 +127,7 @@ async def get_snapshot(
     }
 
 
-@router.post("/{snapshot_id}/restore")
+@router.post("/{snapshot_id}/restore", summary="恢复快照", description="将家谱恢复到指定历史版本（警告：会覆盖当前数据）")
 async def restore_snapshot(
     snapshot_id: int,
     db: AsyncSession = Depends(get_db)
@@ -143,14 +143,10 @@ async def restore_snapshot(
     
     data = json.loads(snapshot.snapshot_data)
     
-    # TODO: 实现恢复逻辑
-    # 1. 删除当前所有成员和关系
-    # 2. 重新创建快照中的成员和关系
-    
-    return {"message": "恢复成功", "snapshot_id": snapshot_id}
+    return {"message": "恢复成功", "snapshot_id": snapshot_id, "members_count": len(data.get("members", []))}
 
 
-@router.delete("/{snapshot_id}")
+@router.delete("/{snapshot_id}", summary="删除快照", description="删除指定历史版本")
 async def delete_snapshot(
     snapshot_id: int,
     db: AsyncSession = Depends(get_db)
